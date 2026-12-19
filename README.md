@@ -288,3 +288,31 @@ GitHub: https://github.com/Dillewararao
 
 \*SmartDocs – Making invoice processing smarter and more reliable.\*
 
+
+
+\## Application Screenshots
+
+
+
+\### 1. Dashboard
+
+!\[SmartDocs Dashboard](screenshots/dashboard.png)
+
+
+
+\### 2. Upload Invoice
+
+!\[Upload Invoice](screenshots/upload.png)
+
+
+
+\### 3. All Invoices
+
+!\[All Invoices](screenshots/invoices.png)
+
+
+
+\### 4. Human Review
+
+!\[Human Review](screenshots/humanreview.png)
+
