@@ -1,4 +1,3 @@
-
 package com.smartdocs.invoiceprocessing.processor;
 
 import com.smartdocs.invoiceprocessing.dto.InvoiceExtractionResponse;
@@ -23,53 +22,57 @@ public class BasicInvoiceDataExtractor implements InvoiceDataExtractor {
 
         List<String> warnings = new ArrayList<>();
 
-        // Extract vendor name
-        String vendorName = extractValue(
-                rawText,
-                "(?im)^Vendor\\s*Name\\s*[:\\-]\\s*(.+)$"
-        );
+        String text = rawText.replace('\u00A0', ' ');
+
+        // 1. Extract vendor name
+        String vendorName = extractVendorName(text);
 
         if (vendorName == null) {
-            vendorName = rawText.lines()
-                    .map(String::trim)
-                    .filter(line -> !line.isEmpty())
-                    .findFirst()
-                    .orElse(null);
-
             warnings.add("Vendor name could not be identified reliably.");
         }
 
-        // Extract invoice number
-        String invoiceNumber = extractInvoiceNumber(rawText);
+        // 2. Extract invoice number
+        String invoiceNumber = extractInvoiceNumber(text);
 
         if (invoiceNumber == null) {
             warnings.add("Invoice number could not be extracted.");
         }
 
-        // Extract dates
-        LocalDate invoiceDate = extractDate(rawText, "Invoice\\s*Date");
-        LocalDate dueDate = extractDate(rawText, "Due\\s*Date");
+        // 3. Extract dates
+        LocalDate invoiceDate = extractDate(text, "Invoice\\s*Date");
+        LocalDate dueDate = extractDate(text, "Due\\s*Date");
 
-        // Extract amounts
-        BigDecimal subtotal = extractAmount(rawText, "Subtotal");
-        BigDecimal tax = extractAmount(rawText, "Tax");
-        BigDecimal total = extractAmount(rawText, "Total");
+        if (invoiceDate == null) {
+            warnings.add("Invoice date could not be extracted.");
+        }
+
+        // 4. Extract monetary amounts
+        BigDecimal subtotal = extractAmount(text, "Subtotal");
+        BigDecimal tax = extractAmount(text, "Tax(?:\\s*\\([^\\r\\n]*\\))?");
+        BigDecimal total = extractAmount(text, "Total");
+
+        if (subtotal == null) {
+            warnings.add("Subtotal amount could not be extracted.");
+        }
+
+        if (tax == null) {
+            warnings.add("Tax amount could not be extracted.");
+        }
 
         if (total == null) {
             warnings.add("Total amount could not be extracted.");
         }
 
-        // Identify currency
+        // 5. Identify currency
         String currency = null;
 
-        if (rawText.contains("₹") ||
-                rawText.toUpperCase(Locale.ROOT).contains("INR")) {
+        String upperText = text.toUpperCase(Locale.ROOT);
+
+        if (text.contains("₹") || upperText.contains("INR")) {
             currency = "INR";
-        } else if (rawText.contains("$") ||
-                rawText.toUpperCase(Locale.ROOT).contains("USD")) {
+        } else if (text.contains("$") || upperText.contains("USD")) {
             currency = "USD";
-        } else if (rawText.contains("€") ||
-                rawText.toUpperCase(Locale.ROOT).contains("EUR")) {
+        } else if (text.contains("€") || upperText.contains("EUR")) {
             currency = "EUR";
         }
 
@@ -87,6 +90,52 @@ public class BasicInvoiceDataExtractor implements InvoiceDataExtractor {
         );
     }
 
+    // Extract vendor name
+    private String extractVendorName(String text) {
+
+        String vendor = extractValue(
+                text,
+                "(?im)^\\s*(?:Vendor(?:\\s*Name)?|Supplier(?:\\s*Name)?)\\s*[:\\-]\\s*(.+)$"
+        );
+
+        if (vendor != null && !vendor.isBlank()) {
+            return vendor.trim();
+        }
+
+        // Fallback: find the first meaningful company-like line
+        for (String line : text.split("\\R")) {
+
+            String candidate = line.trim();
+
+            if (candidate.isEmpty()) {
+                continue;
+            }
+
+            String upper = candidate.toUpperCase(Locale.ROOT);
+
+            if (upper.equals("INVOICE") ||
+                    upper.equals("TAX INVOICE") ||
+                    upper.startsWith("INVOICE NUMBER") ||
+                    upper.startsWith("INVOICE NO") ||
+                    upper.startsWith("INVOICE DATE") ||
+                    upper.startsWith("DUE DATE") ||
+                    upper.startsWith("CURRENCY") ||
+                    upper.startsWith("DESCRIPTION") ||
+                    upper.startsWith("SUBTOTAL") ||
+                    upper.startsWith("TAX") ||
+                    upper.startsWith("TOTAL") ||
+                    upper.startsWith("PAYMENT")) {
+
+                continue;
+            }
+
+            return candidate;
+        }
+
+        return null;
+    }
+
+    // Extract a labeled value from a line
     private String extractValue(String text, String regex) {
 
         Matcher matcher = Pattern.compile(regex).matcher(text);
@@ -98,10 +147,8 @@ public class BasicInvoiceDataExtractor implements InvoiceDataExtractor {
         return null;
     }
 
-    // Improved invoice number extraction
-    private String extractInvoiceNumber(String rawText) {
-
-        String text = rawText.replace('\u00A0', ' ');
+    // Extract invoice number
+    private String extractInvoiceNumber(String text) {
 
         Pattern pattern = Pattern.compile(
                 "(?i)Invoice\\s*(?:Number|No\\.?|#)\\s*[:\\-]?\\s*([A-Z0-9][A-Z0-9/._-]*)"
@@ -116,16 +163,19 @@ public class BasicInvoiceDataExtractor implements InvoiceDataExtractor {
         return null;
     }
 
+    // Extract invoice dates
     private LocalDate extractDate(String text, String label) {
 
         String value = extractValue(
                 text,
-                "(?im)^" + label + "\\s*[:\\-]\\s*(.+)$"
+                "(?im)^\\s*" + label + "\\s*[:\\-]\\s*(.+)$"
         );
 
         if (value == null) {
             return null;
         }
+
+        value = value.trim();
 
         String[] formats = {
                 "yyyy-MM-dd",
@@ -136,30 +186,77 @@ public class BasicInvoiceDataExtractor implements InvoiceDataExtractor {
         };
 
         for (String format : formats) {
+
             try {
                 return LocalDate.parse(
                         value,
                         DateTimeFormatter.ofPattern(format)
                 );
+
             } catch (DateTimeParseException ignored) {
-                // Try the next date format.
+                // Try the next date format
             }
         }
 
         return null;
     }
 
+    // Extract monetary amounts, including values on the next line
     private BigDecimal extractAmount(String text, String label) {
 
-        String value = extractValue(
-                text,
-                "(?im)^" + label +
-                        "\\s*[:\\-]\\s*[^\\d\\-]*([\\d,]+(?:\\.\\d{1,2})?)"
+        String[] lines = text.split("\\R");
+
+        Pattern labelPattern = Pattern.compile(
+                "^\\s*" + label + "\\s*[:\\-]?\\s*(.*)$",
+                Pattern.CASE_INSENSITIVE
         );
 
-        if (value == null) {
-            return null;
+        Pattern amountPattern = Pattern.compile(
+                "(?:INR|USD|EUR|Rs\\.?|₹|\\$|€)?\\s*(-?\\d[\\d,]*(?:\\.\\d{1,2})?)",
+                Pattern.CASE_INSENSITIVE
+        );
+
+        for (int i = 0; i < lines.length; i++) {
+
+            Matcher labelMatcher = labelPattern.matcher(lines[i]);
+
+            if (!labelMatcher.find()) {
+                continue;
+            }
+
+            // First check whether the amount is on the same line
+            String value = labelMatcher.group(1);
+
+            Matcher amountMatcher = amountPattern.matcher(value);
+
+            if (amountMatcher.find()) {
+                return parseAmount(amountMatcher.group(1));
+            }
+
+            // Otherwise look for the amount on the next non-empty line
+            for (int j = i + 1; j < lines.length; j++) {
+
+                String nextLine = lines[j].trim();
+
+                if (nextLine.isEmpty()) {
+                    continue;
+                }
+
+                Matcher nextAmountMatcher =
+                        amountPattern.matcher(nextLine);
+
+                if (nextAmountMatcher.find()) {
+                    return parseAmount(nextAmountMatcher.group(1));
+                }
+
+                break;
+            }
         }
+
+        return null;
+    }
+
+    private BigDecimal parseAmount(String value) {
 
         try {
             return new BigDecimal(value.replace(",", ""));

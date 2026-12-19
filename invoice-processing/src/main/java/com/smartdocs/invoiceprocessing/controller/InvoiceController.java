@@ -1,4 +1,3 @@
-
 package com.smartdocs.invoiceprocessing.controller;
 
 import com.smartdocs.invoiceprocessing.dto.InvoiceExtractionResponse;
@@ -7,6 +6,7 @@ import com.smartdocs.invoiceprocessing.entity.Vendor;
 import com.smartdocs.invoiceprocessing.repository.VendorRepository;
 import com.smartdocs.invoiceprocessing.service.InvoiceExtractionService;
 import com.smartdocs.invoiceprocessing.service.InvoiceService;
+import com.smartdocs.invoiceprocessing.service.InvoiceValidationService;
 
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,27 +22,32 @@ public class InvoiceController {
 
     private final InvoiceService invoiceService;
     private final InvoiceExtractionService invoiceExtractionService;
+    private final InvoiceValidationService invoiceValidationService;
     private final VendorRepository vendorRepository;
 
     public InvoiceController(
             InvoiceService invoiceService,
             InvoiceExtractionService invoiceExtractionService,
+            InvoiceValidationService invoiceValidationService,
             VendorRepository vendorRepository) {
 
         this.invoiceService = invoiceService;
         this.invoiceExtractionService = invoiceExtractionService;
+        this.invoiceValidationService = invoiceValidationService;
         this.vendorRepository = vendorRepository;
     }
 
     // 1. Get all invoices
     @GetMapping
     public List<Invoice> getAllInvoices() {
+
         return invoiceService.getAllInvoices();
     }
 
     // 2. Get invoice by ID
     @GetMapping("/{id}")
     public Invoice getInvoiceById(@PathVariable Long id) {
+
         return invoiceService.getInvoiceById(id);
     }
 
@@ -50,12 +55,14 @@ public class InvoiceController {
     @GetMapping("/vendor/{vendorId}")
     public List<Invoice> getInvoicesByVendor(
             @PathVariable Long vendorId) {
+
         return invoiceService.getInvoicesByVendor(vendorId);
     }
 
     // 4. Get invoices requiring human review
     @GetMapping("/review")
     public List<Invoice> getInvoicesForReview() {
+
         return invoiceService.getInvoicesForReview();
     }
 
@@ -69,6 +76,7 @@ public class InvoiceController {
 
         // Check uploaded file
         if (file == null || file.isEmpty()) {
+
             throw new IllegalArgumentException(
                     "Please upload an invoice file"
             );
@@ -82,6 +90,7 @@ public class InvoiceController {
         String vendorName = extracted.vendorName();
 
         if (vendorName == null || vendorName.isBlank()) {
+
             throw new IllegalArgumentException(
                     "Vendor name could not be extracted from invoice"
             );
@@ -95,6 +104,7 @@ public class InvoiceController {
         Vendor vendor = vendorRepository
                 .findByNormalizedName(normalizedVendorName)
                 .orElseGet(() -> {
+
                     Vendor newVendor = new Vendor();
 
                     newVendor.setVendorName(vendorName.trim());
@@ -114,6 +124,9 @@ public class InvoiceController {
         invoice.setTax(extracted.tax());
         invoice.setTotal(extracted.total());
         invoice.setCurrency(extracted.currency());
+
+        // Validate invoice
+        invoiceValidationService.validateInvoice(invoice);
 
         // Save invoice
         Invoice savedInvoice = invoiceService.saveInvoice(invoice);

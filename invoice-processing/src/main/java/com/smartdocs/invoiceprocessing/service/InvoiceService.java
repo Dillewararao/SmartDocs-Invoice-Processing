@@ -1,4 +1,3 @@
-
 package com.smartdocs.invoiceprocessing.service;
 
 import com.smartdocs.invoiceprocessing.entity.Invoice;
@@ -21,6 +20,7 @@ public class InvoiceService {
     public InvoiceService(
             InvoiceRepository invoiceRepository,
             VendorRepository vendorRepository) {
+
         this.invoiceRepository = invoiceRepository;
         this.vendorRepository = vendorRepository;
     }
@@ -28,10 +28,13 @@ public class InvoiceService {
     @Transactional
     public Invoice saveInvoice(Invoice invoice) {
 
+        // Check vendor
         if (invoice.getVendor() == null ||
                 invoice.getVendor().getId() == null) {
+
             throw new IllegalArgumentException(
-                    "Vendor information is required");
+                    "Vendor information is required"
+            );
         }
 
         Long vendorId = invoice.getVendor().getId();
@@ -40,12 +43,16 @@ public class InvoiceService {
                 .orElseThrow(() ->
                         new IllegalArgumentException("Vendor not found"));
 
+        // Check invoice number
         if (invoice.getInvoiceNumber() == null ||
                 invoice.getInvoiceNumber().isBlank()) {
+
             throw new IllegalArgumentException(
-                    "Invoice number is required");
+                    "Invoice number is required"
+            );
         }
 
+        // Normalize invoice number
         String normalizedNumber =
                 invoice.getInvoiceNumber().trim()
                         .toUpperCase(Locale.ROOT);
@@ -53,49 +60,52 @@ public class InvoiceService {
         invoice.setNormalizedInvoiceNumber(normalizedNumber);
         invoice.setVendor(vendor);
 
+        // Check duplicate invoice
         boolean duplicate = invoiceRepository
                 .existsByVendor_IdAndNormalizedInvoiceNumber(
-                        vendorId, normalizedNumber);
+                        vendorId,
+                        normalizedNumber
+                );
 
-        invoice.setReviewStatus("HUMAN_REVIEW");
-
+        // Duplicate invoices always require human review
         if (duplicate) {
+
+            invoice.setReviewStatus("HUMAN_REVIEW");
+
             invoice.setReviewReason(
-                    "Possible duplicate: same vendor and invoice number");
-        } else {
-            invoice.setReviewReason(
-                    "Awaiting invoice extraction and validation");
+                    "Possible duplicate: same vendor and invoice number"
+            );
         }
 
+        // Preserve the validation status for non-duplicates
         return invoiceRepository.save(invoice);
     }
 
     @Transactional(readOnly = true)
     public Invoice getInvoiceById(Long id) {
+
         return invoiceRepository.findById(id)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
-                                "Invoice not found: " + id));
+                                "Invoice not found with ID: " + id
+                        ));
     }
 
     @Transactional(readOnly = true)
     public List<Invoice> getAllInvoices() {
+
         return invoiceRepository.findAll();
     }
 
     @Transactional(readOnly = true)
     public List<Invoice> getInvoicesByVendor(Long vendorId) {
 
-        if (!vendorRepository.existsById(vendorId)) {
-            throw new IllegalArgumentException("Vendor not found: " + vendorId);
-        }
-
         return invoiceRepository.findByVendor_Id(vendorId);
     }
 
     @Transactional(readOnly = true)
     public List<Invoice> getInvoicesForReview() {
+
         return invoiceRepository.findByReviewStatus("HUMAN_REVIEW");
     }
 }
-

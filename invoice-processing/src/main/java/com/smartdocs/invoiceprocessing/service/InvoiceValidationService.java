@@ -1,4 +1,3 @@
-
 package com.smartdocs.invoiceprocessing.service;
 
 import com.smartdocs.invoiceprocessing.entity.Invoice;
@@ -18,17 +17,19 @@ public class InvoiceValidationService {
         List<String> errors = new ArrayList<>();
 
         validateRequiredFields(invoice, errors);
-
         validateDates(invoice, errors);
-
         validateMonetaryAmounts(invoice, errors);
 
         if (!errors.isEmpty()) {
 
             invoice.setReviewStatus("HUMAN_REVIEW");
+            invoice.setReviewReason(String.join("; ", errors));
 
+        } else {
+
+            invoice.setReviewStatus("PROCESSED");
             invoice.setReviewReason(
-                    String.join("; ", errors)
+                    "Invoice extracted and validated successfully"
             );
         }
 
@@ -135,4 +136,3 @@ public class InvoiceValidationService {
         }
     }
 }
-
